@@ -1,5 +1,8 @@
-#python src/et1.py tests/spec.asm spec.bin --test
+#python src/et1.py tests/copy.asm copy.bin
+#python src/et1.py copy.bin dump.csv --run 10 19
+#Get-Content dump.csv
 import argparse
+import csv
 import re
 import sys
 LOAD = 3
@@ -8,6 +11,7 @@ STORE = 5
 REVERSE = 6
 COMMAND_SIZE = 4
 OPCODE_BITS = 4
+FIRST_ADDRESS = 0
 BITS = {LOAD: 23, READ: 14, STORE: 13, REVERSE: 13}
 COMMANDS = {
     "acc=B": LOAD,
@@ -21,11 +25,13 @@ def parse_line(line, number):
     match = re.search(r"\d+", line)
     if not match:
         raise ValueError(f"Строка {number}: нет числа")
+
     text = match.group()
     pattern = line.replace(text, "B", 1)
     pattern = "".join(pattern.split())
     if pattern not in COMMANDS:
         raise ValueError(f"Строка {number}: неверная команда {line}")
+
     code = COMMANDS[pattern]
     value = int(text)
     if value >= 2 ** BITS[code]:
@@ -57,23 +63,26 @@ def save_program(program, path, test):
                 print(", ".join(f"0x{byte:02X}" for byte in data))
 
 
-def get_args():
-    parser = argparse.ArgumentParser(description="УВМ, вариант 24")
-    parser.add_argument("source", help="Входной файл")
-    parser.add_argument("output", help="Выходной файл")
-    parser.add_argument("--test", action="store_true", help="Вывести байты")
-    return parser.parse_args()
+def decode(data):
+    if len(data) != COMMAND_SIZE:
+        raise ValueError("Неполная команда в конце файла")
+    word = int.from_bytes(data, "little")
+    code = word & 0x0F
+    value = word >> OPCODE_BITS
+    if code not in BITS:
+        raise ValueError(f"Неизвестный код операции: {code}")
+    if value >= 2 ** BITS[code]:
+        raise ValueError("Число B выходит за границы поля")
+    return code, value
 
 
-def main():
-    args = get_args()
-    program = assemble(args.source)
-    save_program(program, args.output, args.test)
-    print("Количество команд:", len(program))
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (OSError, ValueError) as error:
-        sys.exit(f"Ошибка: {error}")
+def execute(path):
+    memory = {}
+    acc = 0
+    with open(path, "rb") as file:
+        while True:
+            data = file.read(COMMAND_SIZE)
+            if not data:
+                break
+            code, value = decode(data)
+            if code == LOAD:
