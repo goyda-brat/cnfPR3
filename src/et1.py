@@ -1,18 +1,18 @@
-#python src/et1.py tests/copy.asm copy.bin
-#python src/et1.py copy.bin dump.csv --run 10 19
-#Get-Content dump.csv
 import argparse
 import csv
 import re
 import sys
+
 LOAD = 3
 READ = 0
 STORE = 5
 REVERSE = 6
+
 COMMAND_SIZE = 4
 OPCODE_BITS = 4
 FIRST_ADDRESS = 0
 BITS = {LOAD: 23, READ: 14, STORE: 13, REVERSE: 13}
+
 COMMANDS = {
     "acc=B": LOAD,
     "acc=mem[acc+B]": READ,
@@ -86,3 +86,53 @@ def execute(path):
                 break
             code, value = decode(data)
             if code == LOAD:
+                acc = value
+            elif code == READ:
+                acc = memory.get(acc + value, 0)
+            elif code == STORE:
+                memory[value] = acc
+            else:
+                raise ValueError("Выполнение bitreverse() относится к этапу 4")
+    return memory
+
+
+def save_dump(memory, path, start, end):
+    with open(path, "w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["address", "value"])
+        for address in range(start, end + 1):
+            writer.writerow([address, memory.get(address, 0)])
+
+
+def get_args():
+    parser = argparse.ArgumentParser(description="УВМ, вариант 24")
+    parser.add_argument("source", help="Входной файл")
+    parser.add_argument("output", help="Выходной файл")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--test", action="store_true", help="Вывести байты")
+    modes.add_argument("--run", nargs=2, type=int, metavar=("START", "END"),
+                       help="Выполнить программу и сохранить указанные ячейки")
+    return parser.parse_args()
+
+
+def main():
+    args = get_args()
+    if args.run:
+        start, end = args.run
+        if not FIRST_ADDRESS <= start <= end:
+            raise ValueError("Нужен диапазон 0 <= start <= end")
+        memory = execute(args.source)
+        save_dump(memory, args.output, start, end)
+        print("Дамп памяти сохранён в", args.output)
+        return
+
+    program = assemble(args.source)
+    save_program(program, args.output, args.test)
+    print("Количество команд:", len(program))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(f"Ошибка: {error}")
